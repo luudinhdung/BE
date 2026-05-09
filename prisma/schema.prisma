@@ -1,0 +1,172 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+// Get a free hosted Postgres database in seconds: `npx create-db`
+
+generator client {
+  provider = "prisma-client-js"
+  binaryTargets = ["native", "debian-openssl-3.0.x"]
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id        Int      @id @default(autoincrement())
+  email     String   @unique
+  password  String   
+  name      String
+  role      String @default("user")
+  createdAt DateTime @default(now())
+  address   String?
+  isActive  Boolean  @default(true)
+  telephone String?  @unique
+  avatarUrl String?
+  orders  Order[]
+  reviews Review[]
+  cart    Cart?
+}
+
+///////////////////////
+// PRODUCT
+///////////////////////
+model Product {
+  id          Int      @id @default(autoincrement())
+  name        String
+  description String?
+  costPrice   Float   // 🔥 giá nhập
+  price       Float   // 🔥 giá bán (auto)
+  profit      Float   // 🔥 lợi nhuận
+  stock       Int
+  createdAt   DateTime @default(now())
+  category    String
+  imageUrl    String[]
+  orderItems OrderItem[]
+  reviews    Review[]
+  cartItems  CartItem[]
+}
+
+
+///////////////////////
+// CART
+///////////////////////
+model Cart {
+  id        Int      @id @default(autoincrement())
+  userId    Int      @unique
+  createdAt DateTime @default(now())
+
+  user  User       @relation(fields: [userId], references: [id])
+  items CartItem[]
+}
+
+model CartItem {
+  id        Int  @id @default(autoincrement())
+  cartId    Int
+  productId Int
+  variantId Int?
+  quantity  Int
+
+  cart    Cart            @relation(fields: [cartId], references: [id])
+  product Product         @relation(fields: [productId], references: [id])
+}
+
+/////////////////////// 
+// ORDER
+///////////////////////
+model Order {
+  id         Int         @id @default(autoincrement())
+  userId     Int
+  totalPrice Float
+  status     OrderStatus @default(PENDING)
+  address    String
+  createdAt  DateTime    @default(now())
+  hiddenByUser   Boolean  @default(false)
+
+  user    User        @relation(fields: [userId], references: [id])
+  items   OrderItem[]
+  payment Payment?
+  histories OrderHistory[] 
+}
+
+enum OrderStatus {
+  PENDING
+  PAID
+  SHIPPED
+  DELIVERED
+  CANCELLED
+}
+
+model OrderItem {
+  id        Int   @id @default(autoincrement())
+  orderId   Int
+  productId Int
+  variantId Int?
+  price     Float
+  quantity  Int
+  costPrice Float   
+  order   Order           @relation(fields: [orderId], references: [id])
+  product Product         @relation(fields: [productId], references: [id])
+}
+
+///////////////////////
+// PAYMENT
+///////////////////////
+model Payment {
+  id      Int           @id @default(autoincrement())
+  orderId Int           @unique
+  method  PaymentMethod
+  status  PaymentStatus @default(PENDING)
+  paidAt  DateTime?
+
+  order Order @relation(fields: [orderId], references: [id])
+}
+
+enum PaymentMethod {
+  COD
+  VNPAY
+  MOMO
+}
+
+enum PaymentStatus {
+  PENDING
+  SUCCESS
+  FAILED
+}
+
+model Analytics {
+  id          Int @id @default(autoincrement())
+  totalViews  Int @default(0)
+}
+
+
+model OrderHistory {
+  id        Int         @id @default(autoincrement())
+  orderId   Int
+  status    OrderStatus
+  createdAt DateTime    @default(now())
+
+  order Order @relation(fields: [orderId], references: [id])
+}
+///////////////////////
+// REVIEW
+///////////////////////
+model Review {
+  id        Int      @id @default(autoincrement())
+  userId    Int
+  productId Int
+  rating    Int
+  comment   String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  imageUrls String[]
+  isDeleted Boolean @default(false)
+  isApproved Boolean @default(true)
+  user    User    @relation(fields: [userId], references: [id])
+  product Product @relation(fields: [productId], references: [id])
+
+  @@unique([userId, productId]) // ❗ chống spam
+  @@index([productId])
+  @@index([userId])
+}

@@ -3,6 +3,40 @@ const router = express.Router();
 import prisma from "../../prisma.js";
 import authMiddleware from "../middleware/middleware.js";
 
+//////////////////////////////////////
+// 5. (OPTIONAL) WEBHOOK MOCK
+//////////////////////////////////////
+router.post("/webhook", async (req, res) => {
+  try {
+    const { orderId, status } = req.body;
+
+    if (!orderId) {
+      return res.status(400).json({ message: "Missing orderId" });
+    }
+
+    if (status === "SUCCESS") {
+      await prisma.$transaction(async (tx) => {
+        await tx.payment.update({
+          where: { orderId },
+          data: {
+            status: "SUCCESS",
+            paidAt: new Date(),
+          },
+        });
+
+        await tx.order.update({
+          where: { id: orderId },
+          data: { status: "PAID" },
+        });
+      });
+    }
+
+    return res.json({ message: "Webhook processed" });
+  } catch (error) {
+    return res.status(500).json({ message: error.message });
+  }
+});
+
 // áp dụng auth
 router.use(authMiddleware);
 
@@ -104,41 +138,6 @@ router.post("/:orderId/fail", async (req, res) => {
       message: "Payment failed",
       payment,
     });
-  } catch (error) {
-    res.status(500).json({ message: error.message });
-  }
-});
-
-//////////////////////////////////////
-// 4. (OPTIONAL) WEBHOOK MOCK
-//////////////////////////////////////
-// sau này dùng cho VNPay / MoMo
-router.post("/webhook", async (req, res) => {
-  try {
-    const { orderId, status } = req.body;
-
-    if (!orderId) {
-      return res.status(400).json({ message: "Missing orderId" });
-    }
-
-    if (status === "SUCCESS") {
-      await prisma.$transaction(async (tx) => {
-        await tx.payment.update({
-          where: { orderId },
-          data: {
-            status: "SUCCESS",
-            paidAt: new Date(),
-          },
-        });
-
-        await tx.order.update({
-          where: { id: orderId },
-          data: { status: "PAID" },
-        });
-      });
-    }
-
-    res.json({ message: "Webhook processed" });
   } catch (error) {
     res.status(500).json({ message: error.message });
   }

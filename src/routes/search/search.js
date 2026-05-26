@@ -2,7 +2,7 @@ import express from "express";
 const router = express.Router();
 import prisma from "../../prisma.js";
 
-router.get("/search", async (req, res) => {
+router.get("/", async (req, res) => {
   try {
     const { q } = req.query;
 
@@ -14,8 +14,9 @@ router.get("/search", async (req, res) => {
       where: {
         name: {
           contains: q,
-          mode: "insensitive", // không phân biệt hoa thường
+          mode: "insensitive",
         },
+        isActive: true,
       },
       take: 20,
     });

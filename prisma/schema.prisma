@@ -1,8 +1,3 @@
-// This is your Prisma schema file,
-// learn more about it in the docs: https://pris.ly/d/prisma-schema
-
-// Get a free hosted Postgres database in seconds: `npx create-db`
-
 generator client {
   provider = "prisma-client-js"
   binaryTargets = ["native", "debian-openssl-3.0.x"]
@@ -13,45 +8,113 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
+enum OrderStatus {
+  PENDING
+  PAID
+  SHIPPED
+  DELIVERED
+  CANCELLED
+}
+
+enum ProductStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
 model User {
   id        Int      @id @default(autoincrement())
   email     String   @unique
   password  String   
   name      String
-  role      String @default("user")
+  role      String   @default("user")
   createdAt DateTime @default(now())
   address   String?
   isActive  Boolean  @default(true)
   telephone String?  @unique
   avatarUrl String?
-  orders  Order[]
-  reviews Review[]
-  cart    Cart?
+  orders    Order[]
+  reviews   Review[]
+  cart      Cart?
+  vouchers  Voucher[]
+  sentMessages ChatMessage[] @relation("SentMessages")
+  receivedMessages ChatMessage[] @relation("ReceivedMessages")
+  products  Product[] @relation("UserProducts")
+  notifications Notification[]
 }
 
-///////////////////////
-// PRODUCT
-///////////////////////
+model ChatMessage {
+  id         Int      @id @default(autoincrement())
+  senderId   Int
+  receiverId Int
+  content    String?
+  imageUrl   String[]
+  createdAt  DateTime @default(now())
+
+  sender    User     @relation("SentMessages", fields: [senderId], references: [id])
+  receiver  User     @relation("ReceivedMessages", fields: [receiverId], references: [id])
+}
+
+model Category {
+  id        Int      @id @default(autoincrement())
+  name      String   @unique
+  products  Product[]
+}
+
 model Product {
-  id          Int      @id @default(autoincrement())
-  name        String
-  description String?
-  costPrice   Float   // 🔥 giá nhập
-  price       Float   // 🔥 giá bán (auto)
-  profit      Float   // 🔥 lợi nhuận
-  stock       Int
-  createdAt   DateTime @default(now())
-  category    String
-  imageUrl    String[]
-  orderItems OrderItem[]
-  reviews    Review[]
-  cartItems  CartItem[]
+  id           Int             @id @default(autoincrement())
+  name         String
+  description  String?
+  costPrice    Float
+  price        Float
+  profit       Float           @default(0)
+  stock        Int
+  category     String?         // Keeping for compatibility or can be removed if fully migrated
+  categoryId   Int?
+  categoryRel  Category?       @relation(fields: [categoryId], references: [id])
+  collectionId Int?
+  isFeatured   Boolean         @default(false)
+  imageUrl     String[]
+  isActive     Boolean         @default(true)
+  createdAt    DateTime        @default(now())
+  
+  sellerId     Int?
+  seller       User?           @relation("UserProducts", fields: [sellerId], references: [id])
+  status       ProductStatus   @default(APPROVED)
+
+  collection   Collection?     @relation(fields: [collectionId], references: [id])
+  variants     ProductVariant[]
+  orderItems   OrderItem[]
+  reviews      Review[]
+  cartItems    CartItem[]
 }
 
+model ProductVariant {
+  id            Int      @id @default(autoincrement())
+  productId     Int
+  sku           String?  @unique
+  size          String?
+  color         String?
+  stock         Int      @default(0)
+  price         Float?
+  additionalFee Float    @default(0)
+  createdAt     DateTime @default(now())
 
-///////////////////////
-// CART
-///////////////////////
+  product Product @relation(fields: [productId], references: [id])
+  cartItems CartItem[]
+  orderItems OrderItem[]
+}
+
+model Collection {
+  id          Int       @id @default(autoincrement())
+  name        String
+  slug        String    @unique
+  description String?
+  createdAt   DateTime  @default(now())
+
+  products Product[]
+}
+
 model Cart {
   id        Int      @id @default(autoincrement())
   userId    Int      @unique
@@ -70,32 +133,26 @@ model CartItem {
 
   cart    Cart            @relation(fields: [cartId], references: [id])
   product Product         @relation(fields: [productId], references: [id])
+  variant ProductVariant? @relation(fields: [variantId], references: [id])
 }
 
-/////////////////////// 
-// ORDER
-///////////////////////
 model Order {
-  id         Int         @id @default(autoincrement())
-  userId     Int
-  totalPrice Float
-  status     OrderStatus @default(PENDING)
-  address    String
-  createdAt  DateTime    @default(now())
-  hiddenByUser   Boolean  @default(false)
+  id          Int         @id @default(autoincrement())
+  userId      Int
+  subtotal    Float        @default(0)
+  shippingFee Float        @default(0)
+  discount    Float        @default(0)
+  voucherCode String?
+  totalPrice  Float        @default(0)
+  status      OrderStatus  @default(PENDING)
+  address     String
+  createdAt   DateTime     @default(now())
+  hiddenByUser Boolean     @default(false)
 
-  user    User        @relation(fields: [userId], references: [id])
-  items   OrderItem[]
-  payment Payment?
-  histories OrderHistory[] 
-}
-
-enum OrderStatus {
-  PENDING
-  PAID
-  SHIPPED
-  DELIVERED
-  CANCELLED
+  user      User        @relation(fields: [userId], references: [id])
+  items     OrderItem[]
+  payment   Payment?
+  histories OrderHistory[]
 }
 
 model OrderItem {
@@ -105,14 +162,16 @@ model OrderItem {
   variantId Int?
   price     Float
   quantity  Int
-  costPrice Float   
+  costPrice Float @default(0)
+  
+  commission     Float @default(0)
+  sellerEarnings Float @default(0)
+
   order   Order           @relation(fields: [orderId], references: [id])
   product Product         @relation(fields: [productId], references: [id])
+  variant ProductVariant? @relation(fields: [variantId], references: [id])
 }
 
-///////////////////////
-// PAYMENT
-///////////////////////
 model Payment {
   id      Int           @id @default(autoincrement())
   orderId Int           @unique
@@ -135,11 +194,25 @@ enum PaymentStatus {
   FAILED
 }
 
+model Voucher {
+  id              Int      @id @default(autoincrement())
+  code            String   @unique
+  description     String?
+  minAmount       Float    @default(0)
+  discountPercent Float    @default(0)
+  maxDiscount     Float?
+  isActive        Boolean  @default(true)
+  expiresAt       DateTime?
+  createdAt       DateTime @default(now())
+
+  userId          Int?
+  user            User?    @relation(fields: [userId], references: [id])
+}
+
 model Analytics {
   id          Int @id @default(autoincrement())
   totalViews  Int @default(0)
 }
-
 
 model OrderHistory {
   id        Int         @id @default(autoincrement())
@@ -149,9 +222,7 @@ model OrderHistory {
 
   order Order @relation(fields: [orderId], references: [id])
 }
-///////////////////////
-// REVIEW
-///////////////////////
+
 model Review {
   id        Int      @id @default(autoincrement())
   userId    Int
@@ -166,7 +237,18 @@ model Review {
   user    User    @relation(fields: [userId], references: [id])
   product Product @relation(fields: [productId], references: [id])
 
-  @@unique([userId, productId]) // ❗ chống spam
+  @@unique([userId, productId])
   @@index([productId])
   @@index([userId])
+}
+
+model Notification {
+  id        Int      @id @default(autoincrement())
+  userId    Int
+  title     String
+  message   String
+  isRead    Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id])
 }

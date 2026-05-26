@@ -4,40 +4,31 @@ import jwt from "jsonwebtoken";
 
 const router = express.Router();
 
-router.post("/register", async (req, res) => {
+import multer from "multer";
+import path from "path";
+
+const storage = multer.diskStorage({
+  destination: (req, file, cb) => {
+    cb(null, "uploads/");
+  },
+  filename: (req, file, cb) => {
+    cb(null, Date.now() + path.extname(file.originalname));
+  },
+});
+
+const upload = multer({ storage });
+
+router.post("/register", upload.single("avatar"), async (req, res) => {
   try {
-    const { email, password, name, address, telephone, avatarUrl } = req.body;
+    const { email, password, name, address, telephone } = req.body;
 
     const errors = {};
+    if (!email) errors.email = "Email is required";
+    if (!password) errors.password = "Password is required";
+    if (!name) errors.name = "Name is required";
 
-    // validate từng field
-    if (!email) {
-      errors.email = "Email is required";
-    }
-
-    if (!password) {
-      errors.password = "Password is required";
-    }
-
-    if (!name) {
-      errors.name = "Name is required";
-    }
-
-    // (optional) validate thêm
-    if (email && !email.includes("@")) {
-      errors.email = "Email is invalid";
-    }
-
-    if (password && password.length < 6) {
-      errors.password = "Password must be at least 6 characters";
-    }
-
-    // nếu có lỗi thì return luôn
     if (Object.keys(errors).length > 0) {
-      return res.status(400).json({
-        message: "Validation failed",
-        errors, // 👈 trả chi tiết từng field
-      });
+      return res.status(400).json({ message: "Validation failed", errors });
     }
 
     const user = await prisma.user.create({
@@ -47,24 +38,21 @@ router.post("/register", async (req, res) => {
         name,
         address,
         telephone,
-        avatarUrl,
+        avatarUrl: req.file ? req.file.filename : null,
         role: "user",
       },
     });
 
-    res.json({
-      message: "Register success",
-      data: user,
-    });
+    res.json({ message: "Register success", data: user });
   } catch (error) {
     console.error(error);
-
-    res.status(500).json({
-      message: "Internal server error",
-    });
+    if (error.code === "P2002") {
+      const field = error.meta?.target?.[0] || "field";
+      return res.status(400).json({ message: `User with this ${field} already exists` });
+    }
+    res.status(500).json({ message: "Internal server error" });
   }
 });
-
 
 router.post("/login", async (req, res) => {
   try {
